@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>踏切監視モニター</title>
+    <style>
+        body {
+            font-family: "Helvetica Neue", Arial, sans-serif;
+            text-align: center;
+            background-color: #f4f4f9;
+            margin: 0;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #333;
+        }
+
+        /* スタートボタン */
+        #startBtn {
+            padding: 15px 30px;
+            font-size: 18px;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 50px;
+        }
+        #startBtn:hover {
+            background-color: #218838;
+        }
+
+        /* メイン表示エリア */
+        #monitor-container {
+            display: none; /* 最初は非表示 */
+            max-width: 600px;
+            margin: 20px auto;
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        .info-row {
+            margin-bottom: 15px;
+            font-size: 1.2em;
+        }
+
+        .data-value {
+            font-weight: bold;
+            color: #007bff;
+        }
+
+        /* 画像エリア */
+        #crossing-image {
+            max-width: 100%;
+            height: auto;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            min-height: 200px;
+            background-color: #eee;
+            display: block;
+            margin: 0 auto;
+        }
+
+        /* ステータスログ */
+        #status-log {
+            margin-top: 20px;
+            font-size: 0.8em;
+            color: #888;
+        }
+    </style>
+</head>
+<body>
+
+<h1>踏切自動監視システム</h1>
+
+<button id="startBtn" onclick="startMonitoring()">監視を開始する</button>
+
+<div id="monitor-container">
+    <div class="info-row">
+        最寄りの踏切: <span id="name-display" class="data-value">---</span>
+    </div>
+    <div class="info-row">
+        距離: <span id="dist-display" class="data-value">---</span> km
+    </div>
+
+    <img id="crossing-image" src="" alt="踏切画像待機中...">
+
+    <div id="status-log">待機中...</div>
+</div>
+
+<script>
+    let intervalId = null;
+
+    function startMonitoring() {
+        // ボタンを消してメイン画面を表示
+        document.getElementById('startBtn').style.display = 'none';
+        document.getElementById('monitor-container').style.display = 'block';
+
+        // 初回即時実行
+        updateData();
+
+        // 5秒 (5000ms) 間隔で実行
+        intervalId = setInterval(updateData, 5000);
+    }
+
+    function updateData() {
+        const statusLog = document.getElementById('status-log');
+
+        // 1. GPS取得
+        if (!navigator.geolocation) {
+            statusLog.textContent = "エラー: このブラウザはGPSに対応していません。";
+            return;
+        }
+
+        statusLog.textContent = "GPS取得中...";
+
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                const lat = position.coords.latitude;
+                const lon = position.coords.longitude;
+
+                statusLog.textContent = `サーバー問い合わせ中... (Lat:${lat.toFixed(4)}, Lon:${lon.toFixed(4)})`;
+
+                // 2. サーバーへリクエスト (/train?lat=...&lon=...)
+                fetchData(lat, lon);
+            },
+            (error) => {
+                console.error("GPS Error:", error);
+                statusLog.textContent = "GPS取得エラー: " + error.message;
+            },
+            {
+                enableHighAccuracy: true, // 高精度モード
+                timeout: 4000,            // GPS取得のタイムアウト設定
+                maximumAge: 0             // キャッシュを使わず常に最新を取得
+            }
+        );
+    }
+
+    function fetchData(lat, lon) {
+        // クエリパラメータ付きURLを作成
+        const url = `/train?lat=${lat}&lon=${lon}`;
+
+        fetch(url)
+            .then(response => {
+                if (!response.ok) throw new Error("サーバーエラー");
+                return response.json();
+            })
+            .then(data => {
+                // JSON例: {"crossing":[{"id":"0","name":"simosugaya","distance":0.0}]}
+
+                if (data.crossing && data.crossing.length > 0) {
+                    const target = data.crossing[0];
+                    updateUI(target);
+                    document.getElementById('status-log').textContent = "更新完了: " + new Date().toLocaleTimeString();
+                } else {
+                    document.getElementById('status-log').textContent = "データなし";
+                }
+            })
+            .catch(err => {
+                console.error("Fetch Error:", err);
+                document.getElementById('status-log').textContent = "通信エラーが発生しました";
+            });
+    }
+
+    function updateUI(data) {
+        // テキスト更新
+        document.getElementById('name-display').textContent = data.name;
+        document.getElementById('dist-display').textContent = data.distance;
+
+        // 3. 画像更新 (/image/{id})
+        const imgElement = document.getElementById('crossing-image');
+
+        // 画像URLの生成
+        // 末尾に現在時刻(?t=...)をつけることで、画像キャッシュを防ぎ、常に最新画像を表示させます
+        const newSrc = `/image/${data.id}?t=${new Date().getTime()}`;
+
+        imgElement.src = newSrc;
+    }
+</script>
+</body>
+</html>

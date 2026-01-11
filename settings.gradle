@@ -1,0 +1,2 @@
+rootProject.name = 'train-gps'
+include 'crossing'
